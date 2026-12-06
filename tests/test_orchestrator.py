@@ -4,6 +4,8 @@ from grok_workbench.config import parse_team
 from grok_workbench.orchestrator import run_team
 from grok_workbench.workspace import Workspace
 
+from grok_workbench.progress import StreamEvent
+
 from tests.fakes import MemoryBackend, role_json
 
 
@@ -369,6 +371,87 @@ def test_model_error_keeps_finished_turns_and_tool_results(tmp_path) -> None:
     assert "UNAUTHENTICATED" in researcher.error
     assert "PLAN-MARKER" in (tmp_path / "docs" / "r1-planner.md").read_text(encoding="utf-8")
     assert (tmp_path / "docs" / "r1-critic.md").exists() is False
+
+
+def test_a_role_turn_streams_before_the_saved_summary(tmp_path) -> None:
+    backend = MemoryBackend()
+    backend.role_events = [
+        StreamEvent("reasoning", "check the goal"),
+        StreamEvent("content", '{"summary":'),
+        StreamEvent("content", '"streamed"}'),
+    ]
+    backend.role_scripts = {"maker": [role_json(summary="SAVED-SUMMARY", body="The saved body.")]}
+    team = parse_team(
+        {
+            "name": "stream",
+            "max_rounds": 1,
+            "roles": [{"id": "maker", "kind": "custom", "final": True, "system": "Write.", "tools": []}],
+        }
+    )
+    lines: list[str] = []
+    raw: list[str] = []
+    record = run_team(
+        team,
+        "Show progress.",
+        model=BackendModelClient(backend),
+        registry=official_registry(
+            backend,
+            chat_model="grok-4.7",
+            image_model="grok-imagine-image-2.0",
+            image_resolution=None,
+            temperature=0.2,
+            reasoning_effort="low",
+        ),
+        workspace=Workspace(tmp_path),
+        sink=lines.append,
+        stream=raw.append,
+    )
+    text = "\n".join(lines)
+    assert text.index("maker draft…") < text.index("thinking…") < text.index("SAVED-SUMMARY")
+    assert "".join(raw) == '{"summary":"streamed"}\n'
+    assert record.rounds[0][0].summary == "SAVED-SUMMARY"
+    assert "The saved body." in (tmp_path / "docs" / "r1-maker.md").read_text(encoding="utf-8")
+    assert "streamed" not in (tmp_path / "docs" / "r1-maker.md").read_text(encoding="utf-8")
+
+
+def test_image_progress_is_visible_during_the_role_turn(tmp_path) -> None:
+    backend = _backend_for_tools()
+    backend.role_scripts = {
+        "maker": [
+            role_json(
+                summary="Draw.",
+                tool_calls=[{"name": "image_generation", "arguments": {"prompt": "Poster"}}],
+            ),
+            role_json(summary="IMAGE-DONE", body="Poster is in the workspace."),
+        ]
+    }
+    team = parse_team(
+        {
+            "name": "draw",
+            "max_rounds": 1,
+            "roles": [
+                {"id": "maker", "kind": "custom", "final": True, "system": "Draw.", "tools": ["image_generation"]}
+            ],
+        }
+    )
+    lines: list[str] = []
+    run_team(
+        team,
+        "Draw a poster.",
+        model=BackendModelClient(backend),
+        registry=official_registry(
+            backend,
+            chat_model="grok-4.7",
+            image_model="grok-imagine-image-2.0",
+            image_resolution=None,
+            temperature=0.2,
+            reasoning_effort="low",
+        ),
+        workspace=Workspace(tmp_path),
+        sink=lines.append,
+    )
+    text = "\n".join(lines)
+    assert text.index("generating image") < text.index("image ready") < text.index("IMAGE-DONE")
 
 
 def test_tool_argument_validation_does_not_call_out(tmp_path) -> None:

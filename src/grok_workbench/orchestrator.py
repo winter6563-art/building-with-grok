@@ -9,6 +9,7 @@ from grok_workbench.backends import CompletionRequest, ModelClient, role_purpose
 from grok_workbench.config import RoleConfig, TeamConfig, is_final_role
 from grok_workbench.errors import ModelError
 from grok_workbench.prompts import role_system, role_user
+from grok_workbench.progress import TurnProgress, install_progress, reset_progress
 from grok_workbench.protocol import parse_role_output
 from grok_workbench.records import RunRecord, ToolResult, Turn
 from grok_workbench.registry import ToolRegistry
@@ -25,6 +26,7 @@ def run_team(
     workspace: Workspace,
     clock: Callable[[], datetime] | None = None,
     sink: Callable[[str], None] | None = None,
+    stream: Callable[[str], None] | None = None,
 ) -> RunRecord:
     """Execute roles in config order, once per round.
 
@@ -58,6 +60,8 @@ def run_team(
                 model=model,
                 registry=registry,
                 workspace=workspace,
+                sink=emit,
+                stream=stream,
             )
             round_turns.append(turn)
             emit(format_turn(turn))
@@ -119,6 +123,35 @@ def bar_satisfied(team: TeamConfig, turns: list[Turn]) -> bool:
 
 
 def _run_role(
+    team: TeamConfig,
+    role: RoleConfig,
+    *,
+    goal: str,
+    round_index: int,
+    model: ModelClient,
+    registry: ToolRegistry,
+    workspace: Workspace,
+    sink: Callable[[str], None],
+    stream: Callable[[str], None] | None,
+) -> Turn:
+    progress = TurnProgress(sink, stream)
+    token = install_progress(progress)
+    try:
+        return _execute_role(
+            team,
+            role,
+            goal=goal,
+            round_index=round_index,
+            model=model,
+            registry=registry,
+            workspace=workspace,
+        )
+    finally:
+        progress.finish()
+        reset_progress(token)
+
+
+def _execute_role(
     team: TeamConfig,
     role: RoleConfig,
     *,

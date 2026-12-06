@@ -72,7 +72,7 @@ Model names are config, not constants. The defaults follow the current docs: cha
 
 ## How a run works
 
-Roles run in the order listed in the team file. Each role sees the workspace, then returns one JSON object (`summary`, `title`, `body`, `tool_calls`, `quality`). The workbench runs the tool calls in order, writes the results into the workspace, and asks that role to revise. Later calls in the same batch can use an artifact created earlier in the batch (`artifact_id: latest` means the newest image).
+Roles run in the order listed in the team file. Each role sees the workspace, then returns one JSON object (`summary`, `title`, `body`, `tool_calls`, `quality`). While that call is open, the CLI uses the SDK's `chat.stream()` and prints tokens as they arrive, a `thinking…` line when reasoning starts, and the server-side tool name when one is invoked. Image generation has no token stream; the line `generating image` is printed before that request returns. The saved `run.json` is still the finished turn, not the partial text. The workbench then runs the role's tool calls in order, writes the results into the workspace, and asks that role to revise. Later calls in the same batch can use an artifact created earlier in the batch (`artifact_id: latest` means the newest image).
 
 After the round, the quality role's verdict is checked. With the default bar, the run stops only when `quality.met` is true and `blocking_gaps` is empty. The synthesizer still runs in that round, so the deliverable can reflect the acceptance. Otherwise the loop continues until `max_rounds`. `stop_reason` is `quality_bar`, `max_rounds`, or `model_error`.
 
@@ -174,6 +174,8 @@ python -m grok_workbench run --team examples/teams/studio-brief.yaml --out runs/
 ```
 
 会调用 xAI 官方接口并产生费用。搜索、代码执行和图像生成都需要这把密钥。代码执行在 xAI 的沙箱里，不会在你的电脑上跑模型写的代码。
+
+现场运行时，每个角色的回复会边生成边打印，不会一直停到整段返回。推理阶段显示 `thinking…`，服务端工具会显示工具名，图像生成会在请求返回前显示 `generating image`。写入 `run.json` 的仍是完成后的回合，不是半截文本。
 
 **测试**
 

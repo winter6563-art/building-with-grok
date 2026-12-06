@@ -7,6 +7,7 @@ from typing import Any
 
 from grok_workbench.backends import ChatRequest, ChatResult, ImageRequest, ImageResult
 from grok_workbench.errors import ModelError
+from grok_workbench.progress import StreamEvent, notify, stream_label
 
 
 def role_json(
@@ -37,6 +38,7 @@ class MemoryBackend:
         self.role_scripts: dict[str, list[str]] = {}
         self.by_tool: dict[str, ChatResult] = {}
         self.fail_on_purpose: set[str] = set()
+        self.role_events: list[StreamEvent] = []
         self.image_result = ImageResult(
             data=b"\x89PNG\r\n\x1a\nfake-png",
             mime_type="image/png",
@@ -47,6 +49,12 @@ class MemoryBackend:
 
     def chat(self, request: ChatRequest) -> ChatResult:
         self.chats.append(request)
+        notify(StreamEvent("start", stream_label(request.purpose, request.server_tools)))
+        if request.purpose.startswith("role:"):
+            for event in self.role_events:
+                notify(event)
+        elif request.server_tools:
+            notify(StreamEvent("tool", request.server_tools[0]))
         if request.purpose in self.fail_on_purpose:
             raise ModelError("UNAUTHENTICATED: the API rejected the key")
         if request.images and not request.server_tools:
@@ -62,9 +70,11 @@ class MemoryBackend:
         return ChatResult(text=text, response_id="mem")
 
     def generate_image(self, request: ImageRequest) -> ImageResult:
+        notify(StreamEvent("status", "generating image"))
         self.images.append(request)
         if self.fail_image:
             raise RuntimeError("image backend failed")
+        notify(StreamEvent("status", "image ready"))
         return self.image_result
 
     def _tool_result(self, name: str) -> ChatResult:

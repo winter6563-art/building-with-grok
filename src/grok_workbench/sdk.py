@@ -13,6 +13,7 @@ from typing import Any
 
 from grok_workbench.backends import ChatRequest, ChatResult, ImageRequest, ImageResult
 from grok_workbench.errors import ModelError, redact
+from grok_workbench.progress import StreamEvent, notify, stream_label
 from grok_workbench.workspace import sniff_mime
 
 logger = logging.getLogger("grok_workbench")
@@ -78,7 +79,7 @@ class SdkBackend:
             for attachment in request.images:
                 parts.append(image(image_url=attachment.image_url, detail=attachment.detail))
             chat.append(user(*parts))
-            response = chat.sample()
+            response = _consume_stream(chat, label=stream_label(request.purpose, request.server_tools))
             return extract_chat_result(response)
         except ModelError:
             raise
@@ -102,11 +103,13 @@ class SdkBackend:
                 kwargs["quality"] = request.quality
             if request.source_image_url:
                 kwargs["image_url"] = request.source_image_url
+            notify(StreamEvent("status", "generating image"))
             response = self.client().image.sample(**kwargs)
             if getattr(response, "respect_moderation", True) is False:
                 raise ModelError("Image generation was blocked by moderation.")
             data = image_bytes(response)
             model = str(getattr(response, "model", "") or request.model)
+            notify(StreamEvent("status", "image ready"))
             return ImageResult(data=data, mime_type=sniff_mime(data), url=optional_image_url(response), model=model)
         except ModelError:
             raise
@@ -207,7 +210,53 @@ def _include_options(names: tuple[str, ...] | list[str]) -> list[str]:
         for option in _INCLUDE_FOR_TOOL.get(name, ()):
             if option not in include:
                 include.append(option)
+    # Tool-call chunks are delivered while the stream is open when this is set.
+    if "verbose_streaming" not in include:
+        include.append("verbose_streaming")
     return include
+
+
+def _consume_stream(chat: Any, *, label: str) -> Any:
+    """Read ``chat.stream()`` and report chunks as they arrive.
+
+    The returned object is the SDK's accumulated response, which is what
+    citations and tool usage are read from. ``sample()`` is not used.
+    """
+    notify(StreamEvent("start", label))
+    response = None
+    for response, chunk in chat.stream():
+        for event in _events_from_chunk(chunk):
+            notify(event)
+    if response is None:
+        raise ModelError("The stream ended without a response.")
+    return response
+
+
+def _events_from_chunk(chunk: Any) -> list[StreamEvent]:
+    events: list[StreamEvent] = []
+    reasoning = getattr(chunk, "reasoning_content", "") or ""
+    if reasoning:
+        events.append(StreamEvent("reasoning", reasoning))
+    content = getattr(chunk, "content", "") or ""
+    if content:
+        events.append(StreamEvent("content", content))
+    for call in getattr(chunk, "tool_calls", []) or []:
+        name = _chunk_tool_name(call)
+        if name:
+            events.append(StreamEvent("tool", name))
+    return events
+
+
+def _chunk_tool_name(call: Any) -> str:
+    function = getattr(call, "function", None)
+    if function is not None and getattr(function, "name", ""):
+        return str(function.name)
+    try:
+        from xai_sdk.tools import get_tool_call_type
+
+        return get_tool_call_type(call)
+    except Exception:
+        return str(getattr(call, "type", "") or "")
 
 
 def _tool_traces(response: Any) -> list[dict[str, str]]:

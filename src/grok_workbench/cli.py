@@ -151,6 +151,7 @@ def _run(args: argparse.Namespace) -> int:
         registry=registry,
         workspace=workspace,
         sink=print,
+        stream=_stream_write,
     )
     record_path.write_text(
         json.dumps(record.to_dict(), indent=2, ensure_ascii=False) + "\n",
@@ -186,6 +187,11 @@ def _write_deliverable(out: Path, workspace: Workspace, artifact_id: str | None)
 def _default_out() -> Path:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     return Path("runs") / stamp
+
+
+def _stream_write(text: str) -> None:
+    sys.stdout.write(text)
+    sys.stdout.flush()
 
 
 def logging_setup() -> None:

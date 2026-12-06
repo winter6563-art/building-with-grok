@@ -4,6 +4,7 @@ import pytest
 
 from grok_workbench.backends import ChatRequest, ImageRequest
 from grok_workbench.errors import ModelError, redact
+from grok_workbench.progress import TurnProgress, install_progress, reset_progress
 from grok_workbench.sdk import (
     SdkBackend,
     build_server_tools,
@@ -118,6 +119,117 @@ class _ExplodingClient:
     def __init__(self) -> None:
         self.chat = _ExplodingChat()
         self.image = _ImageApi()
+
+
+class _StreamingChat:
+    def __init__(self) -> None:
+        self.kwargs = None
+        self.sampled = False
+
+    def create(self, **kwargs):
+        self.kwargs = kwargs
+        return self
+
+    def append(self, _message) -> None:
+        return None
+
+    def stream(self):
+        response = SimpleNamespace(
+            content='{"summary":"Hi"}',
+            citations=["https://example.test/source"],
+            server_side_tool_usage={"SERVER_SIDE_TOOL_WEB_SEARCH": 1},
+            tool_calls=[],
+            id="stream-1",
+            usage=None,
+        )
+        tool = SimpleNamespace(function=SimpleNamespace(name="web_search", arguments="{}"))
+        yield response, SimpleNamespace(reasoning_content="consider the query", content="", tool_calls=[])
+        yield response, SimpleNamespace(reasoning_content="", content='{"summary":', tool_calls=[])
+        yield response, SimpleNamespace(reasoning_content="", content='"Hi"}', tool_calls=[tool])
+
+    def sample(self):
+        self.sampled = True
+        raise AssertionError("chat.sample() should not be used; stream the turn")
+
+
+class _StreamingClient:
+    def __init__(self) -> None:
+        self.chat = _StreamingChat()
+
+
+def test_chat_streams_chunks_and_does_not_call_sample() -> None:
+    backend = SdkBackend("test-key", timeout_seconds=5)
+    client = _StreamingClient()
+    backend._client = client
+    lines: list[str] = []
+    raw: list[str] = []
+    token = install_progress(TurnProgress(lines.append, raw.append))
+    try:
+        result = backend.chat(
+            ChatRequest(
+                model="grok-4.7",
+                system="sys",
+                user="find sources",
+                purpose="tool:web_search:researcher:r1",
+                server_tools=("web_search",),
+                tool_options={"web_search": {}},
+            )
+        )
+    finally:
+        reset_progress(token)
+    assert client.chat.sampled is False
+    assert "verbose_streaming" in client.chat.kwargs["include"]
+    assert result.text == '{"summary":"Hi"}'
+    assert result.citations == ["https://example.test/source"]
+    assert "".join(raw) == '{"summary":"Hi"}\n'
+    rendered = "\n".join(lines)
+    assert rendered.index("web search…") < rendered.index("thinking…")
+    assert "server tool web_search" in rendered
+
+
+def test_an_empty_stream_is_a_model_error() -> None:
+    class _EmptyChat:
+        def create(self, **_kwargs):
+            return self
+
+        def append(self, _message) -> None:
+            return None
+
+        def stream(self):
+            return iter(())
+
+        def sample(self):
+            raise AssertionError("chat.sample() should not be used")
+
+    class _EmptyClient:
+        def __init__(self) -> None:
+            self.chat = _EmptyChat()
+
+    backend = SdkBackend("test-key", timeout_seconds=5)
+    backend._client = _EmptyClient()
+    with pytest.raises(ModelError, match="without a response"):
+        backend.chat(ChatRequest(model="grok-4.7", system="sys", user="hi", purpose="role:planner:r1:draft"))
+
+
+def test_image_generation_reports_progress_before_it_returns() -> None:
+    backend = SdkBackend("test-key", timeout_seconds=5)
+    client = _ExplodingClient()
+    client.image.mode = "ok"
+    backend._client = client
+    seen: list[str] = []
+
+    def record(event) -> None:
+        seen.append(event.text)
+        if event.text == "generating image":
+            assert client.image.kwargs is None
+
+    token = install_progress(record)
+    try:
+        result = backend.generate_image(ImageRequest(prompt="A poster", model="grok-imagine-image-2.0"))
+    finally:
+        reset_progress(token)
+    assert result.data.startswith(b"\xff\xd8\xff")
+    assert seen == ["generating image", "image ready"]
 
 
 def test_sdk_errors_redact_the_api_key_and_image_sample_uses_base64() -> None:
