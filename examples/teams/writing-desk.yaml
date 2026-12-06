@@ -1,0 +1,57 @@
+name: writing-desk
+description: >
+  Same workbench, different job: a plain-language writing team.
+  No image tools. The critic may check a public claim with web search.
+model: grok-4.7
+image_model: grok-imagine-image-2.0
+temperature: 0.2
+reasoning_effort: low
+max_rounds: 2
+max_tool_batches: 1
+request_timeout_seconds: 180
+example_goal: >
+  Write a one-page plain-language handbook page: how to welcome a neighbor
+  at a two-hour seed swap, including what to say at the door and what not to promise.
+quality_bar:
+  role: critic
+  require_met: true
+  max_blocking_gaps: 0
+roles:
+  - id: planner
+    title: Planner
+    kind: planner
+    summary: Splits the page into sections.
+    tools: []
+    system: |
+      Break the goal into a short list of sections for a one-page handbook entry.
+      Do not write the page itself.
+  - id: drafter
+    title: Drafter
+    kind: custom
+    summary: Writes the page from the plan and the goal.
+    tools: []
+    system: |
+      Draft the handbook page in plain language.
+      Use short sentences. Do not invent statistics or the name of a real library program.
+      If you are unsure, say what the volunteer should ask the host library.
+  - id: critic
+    title: Critic
+    kind: critic
+    summary: Checks the draft for missing promises, jargon, and unsupported claims.
+    tools: [web_search]
+    system: |
+      Read the draft against the goal.
+      Blocking gaps are missing door language, missing limits on what not to promise,
+      or a factual claim that is not in the workspace.
+      Use web_search only to check a specific public claim the draft already made.
+      Do not rewrite the page.
+  - id: synthesizer
+    title: Synthesizer
+    kind: synthesizer
+    final: true
+    summary: Produces the page a volunteer would keep.
+    tools: []
+    system: |
+      Write the final handbook page from the workspace only.
+      If the critique has blocking gaps, list them under Open items.
+      If the quality bar is met, the page should stand on its own.
