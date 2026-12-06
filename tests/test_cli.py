@@ -1,4 +1,5 @@
 import json
+import sys
 from pathlib import Path
 
 from grok_workbench.cli import main
@@ -49,6 +50,15 @@ def test_run_requires_a_key_and_refuses_to_overwrite(repo_root: Path, tmp_path: 
     )
     assert code == 2
     assert "already exists" in capsys.readouterr().err
+
+
+def test_token_stream_is_only_used_on_a_terminal(monkeypatch) -> None:
+    from grok_workbench.cli import _live_stream, _stream_write
+
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: False)
+    assert _live_stream() is None
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    assert _live_stream() is _stream_write
 
 
 def test_blank_key_and_bad_env_file_exit_before_the_api(repo_root: Path, tmp_path: Path, monkeypatch, capsys) -> None:

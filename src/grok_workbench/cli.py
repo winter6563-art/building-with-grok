@@ -151,7 +151,7 @@ def _run(args: argparse.Namespace) -> int:
         registry=registry,
         workspace=workspace,
         sink=print,
-        stream=_stream_write,
+        stream=_live_stream(),
     )
     record_path.write_text(
         json.dumps(record.to_dict(), indent=2, ensure_ascii=False) + "\n",
@@ -187,6 +187,13 @@ def _write_deliverable(out: Path, workspace: Workspace, artifact_id: str | None)
 def _default_out() -> Path:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     return Path("runs") / stamp
+
+
+def _live_stream():
+    """Stream tokens on a terminal. A pipe or log gets one ``writing…`` line instead."""
+    if not sys.stdout.isatty():
+        return None
+    return _stream_write
 
 
 def _stream_write(text: str) -> None:
