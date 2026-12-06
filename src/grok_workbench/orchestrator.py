@@ -7,13 +7,14 @@ from datetime import datetime, timezone
 
 from grok_workbench.backends import CompletionRequest, ModelClient, role_purpose
 from grok_workbench.config import RoleConfig, TeamConfig, is_final_role
-from grok_workbench.errors import ModelError
+from grok_workbench.errors import ConfigError, ModelError
 from grok_workbench.prompts import role_system, role_user
 from grok_workbench.progress import TurnProgress, install_progress, reset_progress
 from grok_workbench.protocol import parse_role_output
 from grok_workbench.records import RunRecord, ToolResult, Turn
 from grok_workbench.registry import ToolRegistry
-from grok_workbench.render import format_turn
+from grok_workbench.render import format_summary, format_turn
+from grok_workbench.resume import INTERRUPTED, ResumePlan
 from grok_workbench.workspace import Workspace
 
 
@@ -27,6 +28,7 @@ def run_team(
     clock: Callable[[], datetime] | None = None,
     sink: Callable[[str], None] | None = None,
     stream: Callable[[str], None] | None = None,
+    resume: ResumePlan | None = None,
 ) -> RunRecord:
     """Execute roles in config order, once per round.
 
@@ -38,20 +40,33 @@ def run_team(
     """
     if not goal.strip():
         raise ValueError("goal must not be empty.")
-    started = _stamp(clock)
+    started = resume.started_at if resume is not None else _stamp(clock)
     emit = sink or (lambda _line: None)
     emit(f"team: {team.name}")
     emit(f"goal: {goal.strip()}")
-    rounds: list[list[Turn]] = []
+    if resume is not None:
+        missing = workspace.adopt(list(resume.artifacts))
+        if missing:
+            raise ConfigError("Resume is missing workspace files: " + ", ".join(missing))
+        emit(
+            f"resume: round {resume.round_index} after {resume.prior_stop}, "
+            f"keeping {sum(len(item) for item in resume.prior_rounds) + len(resume.partial)} turn(s)"
+        )
+    rounds: list[list[Turn]] = [list(item) for item in resume.prior_rounds] if resume is not None else []
+    start_round = resume.round_index if resume is not None else 1
     stop_reason = "max_rounds"
     met = False
-    run_warnings: list[str] = []
-    for round_index in range(1, team.max_rounds + 1):
+    run_warnings: list[str] = [f"Resumed after {resume.prior_stop}."] if resume is not None else []
+    for round_index in range(start_round, team.max_rounds + 1):
         emit("")
         emit(f"== round {round_index} ==")
-        round_turns: list[Turn] = []
+        kept = list(resume.partial) if resume is not None and round_index == resume.round_index else []
+        if kept:
+            emit("  keeping " + ", ".join(turn.role_id for turn in kept))
+        round_turns: list[Turn] = kept
         failed = False
-        for role in team.roles:
+        failure_kind = "model_error"
+        for role in team.roles[len(kept) :]:
             turn = _run_role(
                 team,
                 role,
@@ -67,12 +82,13 @@ def run_team(
             emit(format_turn(turn))
             if turn.error:
                 failed = True
+                failure_kind = "interrupted" if turn.error == INTERRUPTED else "model_error"
                 run_warnings.append(turn.error)
                 break
         rounds.append(round_turns)
         if failed:
-            stop_reason = "model_error"
-            emit(f"[round {round_index} done] model call failed; later roles were not called")
+            stop_reason = failure_kind
+            emit(f"[round {round_index} done] {stop_reason}; later roles were not called")
             break
         met = bar_satisfied(team, round_turns)
         if met:
@@ -82,10 +98,12 @@ def run_team(
         emit(f"[round {round_index} done] quality bar not met")
     finished = _stamp(clock)
     flat = [turn for round_turns in rounds for turn in round_turns]
-    deliverable = _deliverable_id(team, flat, allow_fallback=stop_reason != "model_error")
+    deliverable = _deliverable_id(
+        team, flat, allow_fallback=stop_reason not in {"model_error", "interrupted"}
+    )
     record = RunRecord(
         source="live",
-        source_note="Produced by grok-workbench with the official xAI SDK.",
+        source_note=_source_note(resume),
         team=team.name,
         goal=goal.strip(),
         model=team.model,
@@ -101,10 +119,8 @@ def run_team(
         warnings=run_warnings,
     )
     emit("")
-    emit(f"stop: {record.stop_reason}")
-    emit(f"quality_bar_met: {str(record.quality_bar_met).lower()}")
-    if deliverable:
-        emit(f"deliverable: {deliverable}")
+    for line in format_summary(record).splitlines():
+        emit(line)
     return record
 
 
@@ -206,6 +222,18 @@ def _execute_role(
         if parsed.tool_calls:
             names = ", ".join(call.name for call in parsed.tool_calls)
             warnings.append(f"Ignored tool calls after the batch limit: {names}")
+    except KeyboardInterrupt:
+        model_error = INTERRUPTED
+        if parsed is None:
+            parsed = parse_role_output("")
+            parsed.summary = "Interrupted."
+            parsed.title = "Interrupted"
+            parsed.body = "The run was interrupted before this role could write.\n"
+            parsed.parsed = False
+        else:
+            parsed.summary = "Interrupted after tools ran."
+            if not parsed.body.strip():
+                parsed.body = INTERRUPTED
     except ModelError as exc:
         model_error = str(exc)
         if parsed is None:
@@ -289,6 +317,13 @@ def _deliverable_id(team: TeamConfig, turns: list[Turn], *, allow_fallback: bool
         if turn.artifact_id and not turn.error:
             return turn.artifact_id
     return None
+
+
+def _source_note(resume: ResumePlan | None) -> str:
+    note = "Produced by grok-workbench with the official xAI SDK."
+    if resume is not None:
+        note += f" Resumed after {resume.prior_stop}."
+    return note
 
 
 def _stamp(clock: Callable[[], datetime] | None) -> str:

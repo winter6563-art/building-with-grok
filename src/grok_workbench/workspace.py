@@ -42,6 +42,20 @@ class Workspace:
         self._by_id: dict[str, Artifact] = {}
         self._used_ids: set[str] = set()
 
+    def adopt(self, artifacts: list[Artifact]) -> list[str]:
+        """Index artifacts that are already on disk. Returns paths that are missing."""
+        missing: list[str] = []
+        for artifact in artifacts:
+            path = self.root / artifact.path
+            if not path.is_file():
+                missing.append(artifact.path)
+                continue
+            if artifact.id in self._by_id:
+                continue
+            self._used_ids.add(artifact.id)
+            self._remember(artifact)
+        return missing
+
     def unique_id(self, *parts: str) -> str:
         stem = "-".join(slugify(part) for part in parts if part)
         candidate = stem or "artifact"

@@ -46,10 +46,23 @@ def format_run(record: RunRecord) -> str:
         for turn in round_turns:
             lines.append(format_turn(turn))
     lines.append("")
-    lines.append(f"stop: {record.stop_reason}")
-    lines.append(f"quality_bar_met: {str(record.quality_bar_met).lower()}")
+    lines.append(format_summary(record))
+    return "\n".join(lines)
+
+
+def format_summary(record: RunRecord) -> str:
+    """The block printed when a run stops, including whether it can be continued."""
+    lines = [
+        f"stop: {record.stop_reason}",
+        f"quality_bar_met: {str(record.quality_bar_met).lower()}",
+        f"rounds: {len(record.rounds)}/{record.max_rounds}",
+    ]
     if record.deliverable_artifact_id:
         lines.append(f"deliverable: {record.deliverable_artifact_id}")
+    else:
+        lines.append("deliverable: (none)")
+    if record.stop_reason in {"model_error", "interrupted"}:
+        lines.append("continue: python -m grok_workbench run --resume --out <directory> --team <team file>")
     for warning in record.warnings:
         lines.append(f"warning: {warning}")
     return "\n".join(lines)

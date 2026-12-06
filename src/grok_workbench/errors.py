@@ -19,6 +19,16 @@ class ModelError(GrokWorkbenchError):
     """The xAI API, or a stand-in backend, failed a call."""
 
 
+class RunAlreadyComplete(GrokWorkbenchError):
+    """A resume was asked for a run that already finished."""
+
+    def __init__(self, stop_reason: str) -> None:
+        self.stop_reason = stop_reason
+        super().__init__(
+            f"This run already finished ({stop_reason}). Pass --force to start over in this directory."
+        )
+
+
 def redact(text: str, secret: str | None, *, limit: int = 1200) -> str:
     """Remove an API key and image payloads from text that might be printed or saved."""
     cleaned = text

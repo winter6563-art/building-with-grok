@@ -14,10 +14,11 @@ from grok_workbench.backends import BackendModelClient
 from grok_workbench.builtin_tools import official_registry
 from grok_workbench.config import load_team
 from grok_workbench.envfile import load_env_file
-from grok_workbench.errors import GrokWorkbenchError
+from grok_workbench.errors import ConfigError, GrokWorkbenchError, RunAlreadyComplete
 from grok_workbench.orchestrator import run_team
 from grok_workbench.records import run_record_from_dict
 from grok_workbench.render import format_run
+from grok_workbench.resume import plan_resume
 from grok_workbench.sdk import SdkBackend
 from grok_workbench.workspace import Workspace
 
@@ -45,7 +46,12 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--goal", default=None)
     run.add_argument("--out", type=Path, default=None)
     run.add_argument("--env-file", type=Path, default=None)
-    run.add_argument("--force", action="store_true", help="Overwrite run.json if the output directory already has one.")
+    run.add_argument(
+        "--resume",
+        action="store_true",
+        help="Continue a partial run in --out. Finished turns are kept.",
+    )
+    run.add_argument("--force", action="store_true", help="Start over when the output directory already has a run.")
     run.add_argument("--verbose", action="store_true")
 
     args = parser.parse_args(argv)
@@ -58,6 +64,9 @@ def main(argv: list[str] | None = None) -> int:
             return _show(args.record)
         if args.command == "run":
             return _run(args)
+    except RunAlreadyComplete as exc:
+        print(str(exc))
+        return 0
     except GrokWorkbenchError as exc:
         print(str(exc), file=sys.stderr)
         return 2
@@ -116,6 +125,32 @@ def _run(args: argparse.Namespace) -> int:
         logging_setup()
     if args.env_file is not None:
         load_env_file(args.env_file, os.environ)
+    if args.resume and args.force:
+        print("Pass either --resume or --force, not both.", file=sys.stderr)
+        return 2
+    team = load_team(args.team)
+    out = args.out or _default_out()
+    record_path = out / "run.json"
+    resume_plan = None
+    if args.resume:
+        if not record_path.is_file():
+            print(f"No saved run at {record_path}.", file=sys.stderr)
+            return 2
+        saved = _load_record(record_path)
+        goal = saved.goal if not args.goal else args.goal.strip()
+        resume_plan = plan_resume(team, saved, goal)
+    else:
+        goal = (args.goal or team.example_goal or "").strip()
+        if record_path.exists() and not args.force:
+            print(
+                f"{record_path} already exists. Pass --resume to continue a partial run, "
+                "or --force to start over.",
+                file=sys.stderr,
+            )
+            return 2
+    if not goal:
+        print("Pass --goal or set example_goal in the team file.", file=sys.stderr)
+        return 2
     key = os.environ.get("XAI_API_KEY", "").strip()
     if not key:
         print(
@@ -123,17 +158,7 @@ def _run(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
-    team = load_team(args.team)
-    goal = (args.goal or team.example_goal or "").strip()
-    if not goal:
-        print("Pass --goal or set example_goal in the team file.", file=sys.stderr)
-        return 2
-    out = args.out or _default_out()
     out.mkdir(parents=True, exist_ok=True)
-    record_path = out / "run.json"
-    if record_path.exists() and not args.force:
-        print(f"{record_path} already exists. Pass --force to overwrite it.", file=sys.stderr)
-        return 2
     backend = SdkBackend(key, timeout_seconds=team.request_timeout_seconds)
     registry = official_registry(
         backend,
@@ -152,6 +177,7 @@ def _run(args: argparse.Namespace) -> int:
         workspace=workspace,
         sink=print,
         stream=_live_stream(),
+        resume=resume_plan,
     )
     record_path.write_text(
         json.dumps(record.to_dict(), indent=2, ensure_ascii=False) + "\n",
@@ -161,15 +187,24 @@ def _run(args: argparse.Namespace) -> int:
     print(f"wrote {record_path}")
     if deliverable is not None:
         print(f"wrote {deliverable}")
-    if record.stop_reason == "model_error":
+    if record.stop_reason in {"model_error", "interrupted"}:
         detail = record.warnings[-1] if record.warnings else "The model call failed."
         print(detail, file=sys.stderr)
         print(
-            f"Stopped early. The partial record is in {record_path}. Pass --force to run again there.",
+            f"Stopped early. The partial record is in {record_path}.\n"
+            f"Continue with: python -m grok_workbench run --resume --team {args.team} --out {out}",
             file=sys.stderr,
         )
         return 1
     return 0
+
+
+def _load_record(path: Path):
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        return run_record_from_dict(payload)
+    except (json.JSONDecodeError, ValueError, KeyError, TypeError) as exc:
+        raise ConfigError(f"Could not read run record: {exc}") from exc
 
 
 def _write_deliverable(out: Path, workspace: Workspace, artifact_id: str | None) -> Path | None:
