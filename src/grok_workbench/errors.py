@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import re
+
+_DATA_URL = re.compile(r"data:image/[a-zA-Z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+")
+
 
 class GrokWorkbenchError(Exception):
     """Base error for expected failures."""
@@ -15,9 +19,10 @@ class ModelError(GrokWorkbenchError):
     """The xAI API, or a stand-in backend, failed a call."""
 
 
-def redact(text: str, secret: str | None) -> str:
-    """Remove an API key from text that might be printed."""
+def redact(text: str, secret: str | None, *, limit: int = 1200) -> str:
+    """Remove an API key and image payloads from text that might be printed or saved."""
     cleaned = text
     if secret:
         cleaned = cleaned.replace(secret, "[redacted]")
-    return cleaned[:1200]
+    cleaned = _DATA_URL.sub("data:image;base64,[redacted]", cleaned)
+    return cleaned[:limit]

@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from grok_workbench.backends import ChatRequest, ChatResult, ImageRequest, ImageResult
+from grok_workbench.errors import ModelError
 
 
 def role_json(
@@ -35,6 +36,7 @@ class MemoryBackend:
         self.images: list[ImageRequest] = []
         self.role_scripts: dict[str, list[str]] = {}
         self.by_tool: dict[str, ChatResult] = {}
+        self.fail_on_purpose: set[str] = set()
         self.image_result = ImageResult(
             data=b"\x89PNG\r\n\x1a\nfake-png",
             mime_type="image/png",
@@ -45,6 +47,8 @@ class MemoryBackend:
 
     def chat(self, request: ChatRequest) -> ChatResult:
         self.chats.append(request)
+        if request.purpose in self.fail_on_purpose:
+            raise ModelError("UNAUTHENTICATED: the API rejected the key")
         if request.images and not request.server_tools:
             return self._tool_result("image_understanding")
         if request.server_tools:

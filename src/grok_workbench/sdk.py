@@ -83,7 +83,8 @@ class SdkBackend:
         except ModelError:
             raise
         except Exception as exc:
-            raise ModelError(redact(f"{type(exc).__name__}: {exc}", self._api_key)) from exc
+            # Drop the cause. gRPC errors can echo request metadata, including the key.
+            raise ModelError(redact(f"{type(exc).__name__}: {exc}", self._api_key)) from None
 
     def generate_image(self, request: ImageRequest) -> ImageResult:
         logger.debug("image model=%s prompt_chars=%s", request.model, len(request.prompt))
@@ -110,7 +111,7 @@ class SdkBackend:
         except ModelError:
             raise
         except Exception as exc:
-            raise ModelError(redact(f"{type(exc).__name__}: {exc}", self._api_key)) from exc
+            raise ModelError(redact(f"{type(exc).__name__}: {exc}", self._api_key)) from None
 
 
 def build_server_tools(names: tuple[str, ...] | list[str], options: dict[str, dict[str, Any]]) -> list[Any]:

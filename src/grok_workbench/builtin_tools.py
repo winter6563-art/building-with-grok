@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from grok_workbench.backends import ChatRequest, ChatResult, ImageAttachment, ImageRequest, XaiBackend
+from grok_workbench.errors import redact
 from grok_workbench.constants import (
     ASPECT_RATIOS,
     IMAGE_DETAILS,
@@ -572,6 +573,7 @@ def _spec(tool: Any) -> dict[str, Any]:
 
 
 def _fail(tool: Any, arguments: dict[str, Any], message: str) -> ToolResult:
+    message = redact(message, None, limit=500)
     safe = {key: value for key, value in arguments.items() if key != "source_image_url" or _public_url(value)}
     return ToolResult(
         name=tool.name,

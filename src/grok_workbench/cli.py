@@ -160,6 +160,14 @@ def _run(args: argparse.Namespace) -> int:
     print(f"wrote {record_path}")
     if deliverable is not None:
         print(f"wrote {deliverable}")
+    if record.stop_reason == "model_error":
+        detail = record.warnings[-1] if record.warnings else "The model call failed."
+        print(detail, file=sys.stderr)
+        print(
+            f"Stopped early. The partial record is in {record_path}. Pass --force to run again there.",
+            file=sys.stderr,
+        )
+        return 1
     return 0
 
 

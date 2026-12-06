@@ -4,7 +4,22 @@ This is work built with Grok. You give it a goal. A team of Grok roles, defined 
 
 The same loop is not tied to one job. `examples/teams/studio-brief.yaml` produces an illustrated volunteer kit. `examples/teams/writing-desk.yaml` produces a plain-language handbook page and does not enable image tools. A different file is a different team.
 
-这是用 Grok 做的一个可运行的多智能体工作台。你给出目标，一组可配置的 Grok 角色按轮协作：拆任务、调研或起草、挑错、写成最终交付。角色在需要时调用 xAI 官方工具。换一份团队配置，同一套循环就可以做另一类工作。
+这是用 Grok 做的一个可运行的多智能体工作台。你给出目标，一组可配置的 Grok 角色按轮协作：拆任务、调研或起草、挑错、写成最终交付。角色在需要时调用 xAI 官方工具。换一份团队配置，同一套循环就可以做另一类工作。质量由配置里指定的角色决定，默认是批评者说通过且没有阻塞项，否则跑到轮数上限。
+
+## Reviewer path
+
+No API key. From a fresh clone:
+
+```bash
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -e ".[dev]"
+python -m grok_workbench show examples/runs/studio-brief/run.json
+python -m grok_workbench dry-run --team examples/teams/writing-desk.yaml
+python -m pytest
+```
+
+`python -m grok_workbench` is the command to use if the `grok-workbench` script is not on `PATH`. After the install, `grok-workbench` is the same entry point. GitHub Actions runs this test matrix on pull requests.
 
 ## Run the checked-in example
 
@@ -13,20 +28,22 @@ No API key is required to read a finished collaboration or to run the tests.
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]"
+python -m pip install -e ".[dev]"
 
-grok-workbench show examples/runs/studio-brief/run.json
+python -m grok_workbench show examples/runs/studio-brief/run.json
 ```
 
 Open `examples/runs/studio-brief/deliverable.md` for the kit, and `examples/runs/studio-brief/workspace/` for each role's files. The poster is `workspace/images/r1-researcher-image-generation.png`.
 
 That run is an illustrative fixture (`source` is `illustrative-fixture`). The prose and the poster show the record format, including web search, server-side code execution, image generation, and image understanding. They are not a capture from a live key. The poster is original artwork in the place a generated file would occupy. A live run sets `source` to `live` and replaces those bytes with API output.
 
+In `run.json`, a tool's `content` is the model reply. The workspace note adds the heading, the query, and the citation list. That is the same split a live run writes.
+
 `validate` and `dry-run` also stay offline:
 
 ```bash
-grok-workbench validate --team examples/teams/studio-brief.yaml
-grok-workbench dry-run --team examples/teams/writing-desk.yaml
+python -m grok_workbench validate --team examples/teams/studio-brief.yaml
+python -m grok_workbench dry-run --team examples/teams/writing-desk.yaml
 ```
 
 ## Live run
@@ -38,14 +55,16 @@ cp .env.example .env
 # edit .env locally; it is gitignored
 
 export XAI_API_KEY="your-key"
-# or: grok-workbench run --env-file .env --team ...
+# or: python -m grok_workbench run --env-file .env --team ...
 
-grok-workbench run \
+python -m grok_workbench run \
   --team examples/teams/studio-brief.yaml \
   --out runs/studio
 ```
 
 Omit `--goal` to use the team's `example_goal`. Pass `--goal` to point the same team at something else. `runs/` is gitignored. The command writes `run.json`, `workspace/`, and `deliverable.md`. Pass `--force` to overwrite an existing `run.json`.
+
+Exit codes: `0` the run finished, `1` the API failed after a partial `run.json` was written (the failing turn has `error`, and later roles in that round are not called), `2` the command was rejected before any call (missing or blank key, bad team file, bad env file, or refusing to overwrite). A tool that returns an error does not abort the run. The role sees that error and can revise. A failed tool is not the same as a failed model call.
 
 A live team spends API credits. Web search, X search, code execution, and image generation are billed by xAI. See the [xAI docs](https://docs.x.ai). If a call times out, raise `request_timeout_seconds` in the team file. The default is 240 seconds per request. Set `reasoning_effort: null` to omit that parameter and use the server default.
 
@@ -55,7 +74,7 @@ Model names are config, not constants. The defaults follow the current docs: cha
 
 Roles run in the order listed in the team file. Each role sees the workspace, then returns one JSON object (`summary`, `title`, `body`, `tool_calls`, `quality`). The workbench runs the tool calls in order, writes the results into the workspace, and asks that role to revise. Later calls in the same batch can use an artifact created earlier in the batch (`artifact_id: latest` means the newest image).
 
-After the round, the quality role's verdict is checked. With the default bar, the run stops only when `quality.met` is true and `blocking_gaps` is empty. The synthesizer still runs in that round, so the deliverable can reflect the acceptance. Otherwise the loop continues until `max_rounds`.
+After the round, the quality role's verdict is checked. With the default bar, the run stops only when `quality.met` is true and `blocking_gaps` is empty. The synthesizer still runs in that round, so the deliverable can reflect the acceptance. Otherwise the loop continues until `max_rounds`. `stop_reason` is `quality_bar`, `max_rounds`, or `model_error`.
 
 Code execution is the official server-side sandbox (`xai_sdk.tools.code_execution`). This program does not run model-written code on your machine. `store_messages` is left off, so role turns are not persisted on the xAI side by this client.
 
@@ -124,30 +143,26 @@ MIT. See [LICENSE](LICENSE).
 
 ## 中文说明
 
-**安装**
+**给审阅者的最短路径（不需要密钥）**
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]"
+python -m pip install -e ".[dev]"
+python -m grok_workbench show examples/runs/studio-brief/run.json
+python -m grok_workbench dry-run --team examples/teams/writing-desk.yaml
+python -m pytest
 ```
 
-**不需要密钥也能看懂**
+如果终端找不到 `grok-workbench`，用 `python -m grok_workbench`。安装成功后两者相同。拉取请求上的 GitHub Actions 会在 Python 3.10、3.11、3.12 上跑这些测试。
 
-```bash
-grok-workbench show examples/runs/studio-brief/run.json
-```
+**示例记录**
 
-最终文稿在 `examples/runs/studio-brief/deliverable.md`。这是一份放进仓库的示例记录，用来展示角色如何接力、工具调用如何出现在记录里。海报是占位的原创图，不是 Images API 的返回。现场运行会写成 `source: live`。
+最终文稿在 `examples/runs/studio-brief/deliverable.md`。这是放进仓库的示例，用来看角色如何接力、工具调用在记录里长什么样。`run.json` 里工具的 `content` 是模型回复；工作区里的笔记会再加上标题、问题和引用列表。现场运行也是这个结构，并把 `source` 写成 `live`。海报是原创图，放在生成图片会占用的位置，不是 Images API 的返回。
 
-校验配置（不联网）：
+`studio-brief` 做一份带图的志愿者说明。`writing-desk` 用同一套循环写一页手册，不启用图像工具。角色和工具都由 YAML 决定，不绑在发帖或投资上。
 
-```bash
-grok-workbench validate --team examples/teams/studio-brief.yaml
-grok-workbench dry-run --team examples/teams/writing-desk.yaml
-```
-
-`writing-desk` 是同一套工作台的另一种任务：写一页手册，不启用图像工具。
+停止条件：配置里的质量角色（示例里是 critic）给出 `met: true` 且没有阻塞项，则本轮结束后停止；否则直到 `max_rounds`。若模型调用本身失败，`stop_reason` 为 `model_error`，已完成的回合会写入 `run.json`，进程退出码是 1。没配密钥、密钥是空白、团队文件或 env 文件不合法，退出码是 2，并且不会去请求 API。单个工具失败不会中断整轮，角色会在修订时看到错误。
 
 **现场运行**
 
@@ -155,7 +170,7 @@ grok-workbench dry-run --team examples/teams/writing-desk.yaml
 
 ```bash
 export XAI_API_KEY="你的密钥"
-grok-workbench run --team examples/teams/studio-brief.yaml --out runs/studio
+python -m grok_workbench run --team examples/teams/studio-brief.yaml --out runs/studio
 ```
 
 会调用 xAI 官方接口并产生费用。搜索、代码执行和图像生成都需要这把密钥。代码执行在 xAI 的沙箱里，不会在你的电脑上跑模型写的代码。

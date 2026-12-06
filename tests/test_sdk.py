@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from grok_workbench.backends import ChatRequest, ImageRequest
-from grok_workbench.errors import ModelError
+from grok_workbench.errors import ModelError, redact
 from grok_workbench.sdk import (
     SdkBackend,
     build_server_tools,
@@ -11,6 +11,14 @@ from grok_workbench.sdk import (
     image_bytes,
     optional_image_url,
 )
+
+
+def test_redact_strips_keys_and_image_payloads() -> None:
+    payload = "A" * 80
+    cleaned = redact(f"rejected super-secret-key data:image/png;base64,{payload}", "super-secret-key")
+    assert "super-secret-key" not in cleaned
+    assert payload not in cleaned
+    assert "data:image;base64,[redacted]" in cleaned
 
 
 def test_build_server_tools_uses_official_helpers() -> None:

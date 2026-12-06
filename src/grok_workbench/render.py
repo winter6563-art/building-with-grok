@@ -16,6 +16,8 @@ def format_turn(turn: Turn) -> str:
     lines.append(f"  {turn.summary}")
     if turn.artifact_id:
         lines.append(f"  artifact {turn.artifact_id}")
+    if turn.error:
+        lines.append(f"  error: {turn.error}")
     if turn.quality is not None:
         lines.append(
             f"  quality met={str(turn.quality.met).lower()} "

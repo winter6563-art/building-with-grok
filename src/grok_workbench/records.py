@@ -91,6 +91,7 @@ class Turn:
     tool_calls: list[ToolResult] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     parsed: bool = True
+    error: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -103,6 +104,7 @@ class Turn:
             "tool_calls": [item.to_dict() for item in self.tool_calls],
             "warnings": list(self.warnings),
             "parsed": self.parsed,
+            "error": self.error,
         }
 
 
@@ -155,8 +157,11 @@ def quality_from_dict(data: Any) -> QualityVerdict | None:
         return None
     if not isinstance(data, dict):
         raise ValueError("quality must be an object or null.")
+    met = data.get("met")
+    if not isinstance(met, bool):
+        raise ValueError("quality.met must be true or false.")
     return QualityVerdict(
-        met=bool(data.get("met")),
+        met=met,
         blocking_gaps=_string_list(data.get("blocking_gaps")),
         notes=_string_list(data.get("notes")),
     )
@@ -216,6 +221,7 @@ def turn_from_dict(data: dict[str, Any]) -> Turn:
         tool_calls=calls,
         warnings=_string_list(data.get("warnings")),
         parsed=bool(data.get("parsed", True)),
+        error=None if data.get("error") is None else str(data.get("error")),
     )
 
 
@@ -233,6 +239,9 @@ def run_record_from_dict(data: dict[str, Any]) -> RunRecord:
     artifacts_raw = data.get("artifacts") or []
     artifacts = [artifact_from_dict(item) for item in artifacts_raw if isinstance(item, dict)]
     deliverable = data.get("deliverable_artifact_id")
+    met = data.get("quality_bar_met")
+    if not isinstance(met, bool):
+        raise ValueError("quality_bar_met must be true or false.")
     return RunRecord(
         source=str(data.get("source", "unknown")),
         source_note=str(data.get("source_note", "")),
@@ -243,7 +252,7 @@ def run_record_from_dict(data: dict[str, Any]) -> RunRecord:
         started_at=str(data.get("started_at", "")),
         finished_at=str(data.get("finished_at", "")),
         stop_reason=str(data.get("stop_reason", "")),
-        quality_bar_met=bool(data.get("quality_bar_met")),
+        quality_bar_met=met,
         max_rounds=int(data.get("max_rounds", len(rounds))),
         deliverable_artifact_id=None if deliverable is None else str(deliverable),
         rounds=rounds,

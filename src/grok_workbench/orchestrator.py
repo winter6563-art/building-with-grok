@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 
 from grok_workbench.backends import CompletionRequest, ModelClient, role_purpose
 from grok_workbench.config import RoleConfig, TeamConfig, is_final_role
+from grok_workbench.errors import ModelError
 from grok_workbench.prompts import role_system, role_user
 from grok_workbench.protocol import parse_role_output
 from grok_workbench.records import RunRecord, ToolResult, Turn
@@ -42,10 +43,12 @@ def run_team(
     rounds: list[list[Turn]] = []
     stop_reason = "max_rounds"
     met = False
+    run_warnings: list[str] = []
     for round_index in range(1, team.max_rounds + 1):
         emit("")
         emit(f"== round {round_index} ==")
         round_turns: list[Turn] = []
+        failed = False
         for role in team.roles:
             turn = _run_role(
                 team,
@@ -58,7 +61,15 @@ def run_team(
             )
             round_turns.append(turn)
             emit(format_turn(turn))
+            if turn.error:
+                failed = True
+                run_warnings.append(turn.error)
+                break
         rounds.append(round_turns)
+        if failed:
+            stop_reason = "model_error"
+            emit(f"[round {round_index} done] model call failed; later roles were not called")
+            break
         met = bar_satisfied(team, round_turns)
         if met:
             stop_reason = "quality_bar"
@@ -67,7 +78,7 @@ def run_team(
         emit(f"[round {round_index} done] quality bar not met")
     finished = _stamp(clock)
     flat = [turn for round_turns in rounds for turn in round_turns]
-    deliverable = _deliverable_id(team, flat)
+    deliverable = _deliverable_id(team, flat, allow_fallback=stop_reason != "model_error")
     record = RunRecord(
         source="live",
         source_note="Produced by grok-workbench with the official xAI SDK.",
@@ -83,6 +94,7 @@ def run_team(
         deliverable_artifact_id=deliverable,
         rounds=rounds,
         artifacts=list(workspace.artifacts),
+        warnings=run_warnings,
     )
     emit("")
     emit(f"stop: {record.stop_reason}")
@@ -118,59 +130,63 @@ def _run_role(
 ) -> Turn:
     specs = registry.specs_for(role.tools)
     system = role_system(role, team, specs)
-    draft = model.complete(
-        CompletionRequest(
-            model=team.model,
-            system=system,
-            user=role_user(
-                goal=goal,
-                team=team,
-                role=role,
-                round_index=round_index,
-                context=workspace.render_for_prompt(),
-            ),
-            purpose=role_purpose(role.id, round_index, "draft"),
-            role_id=role.id,
-            round_index=round_index,
-            temperature=team.temperature,
-            reasoning_effort=team.reasoning_effort,
-        )
-    )
-    parsed = parse_role_output(draft.text)
-    warnings = list(parsed.warnings)
+    parsed = None
+    warnings: list[str] = []
     tool_results: list[ToolResult] = []
-    batches = 0
-    while parsed.tool_calls and batches < team.max_tool_batches:
-        batches += 1
-        for call in parsed.tool_calls:
-            tool_results.append(
-                registry.dispatch(call, role=role, workspace=workspace, round_index=round_index)
-            )
-        revision = model.complete(
-            CompletionRequest(
-                model=team.model,
+    model_error: str | None = None
+    try:
+        draft = model.complete(
+            _completion(
+                team,
+                role,
+                goal=goal,
+                round_index=round_index,
                 system=system,
-                user=role_user(
+                workspace=workspace,
+                phase="draft",
+            )
+        )
+        parsed = parse_role_output(draft.text)
+        warnings.extend(parsed.warnings)
+        batches = 0
+        while parsed.tool_calls and batches < team.max_tool_batches:
+            batches += 1
+            for call in parsed.tool_calls:
+                tool_results.append(
+                    registry.dispatch(call, role=role, workspace=workspace, round_index=round_index)
+                )
+            revision = model.complete(
+                _completion(
+                    team,
+                    role,
                     goal=goal,
-                    team=team,
-                    role=role,
                     round_index=round_index,
-                    context=workspace.render_for_prompt(),
+                    system=system,
+                    workspace=workspace,
+                    phase="revise",
                     prior_tools=tool_results,
                     allow_more_tools=batches < team.max_tool_batches,
-                ),
-                purpose=role_purpose(role.id, round_index, "revise"),
-                role_id=role.id,
-                round_index=round_index,
-                temperature=team.temperature,
-                reasoning_effort=team.reasoning_effort,
+                )
             )
-        )
-        parsed = parse_role_output(revision.text)
-        warnings.extend(parsed.warnings)
-    if parsed.tool_calls:
-        names = ", ".join(call.name for call in parsed.tool_calls)
-        warnings.append(f"Ignored tool calls after the batch limit: {names}")
+            parsed = parse_role_output(revision.text)
+            warnings.extend(parsed.warnings)
+        if parsed.tool_calls:
+            names = ", ".join(call.name for call in parsed.tool_calls)
+            warnings.append(f"Ignored tool calls after the batch limit: {names}")
+    except ModelError as exc:
+        model_error = str(exc)
+        if parsed is None:
+            parsed = parse_role_output("")
+            parsed.summary = f"Model call failed: {model_error}"[:180]
+            parsed.title = "Model error"
+            parsed.body = f"The model call failed before this role could write.\n\n{model_error}"
+            parsed.parsed = False
+        else:
+            parsed.summary = f"Model call failed after tools ran: {model_error}"[:180]
+            if not parsed.body.strip():
+                parsed.body = model_error
+    if parsed is None:
+        raise RuntimeError(f"Role {role.id} produced no output.")
     body = parsed.body.strip() or parsed.summary
     artifact = workspace.write_document(
         role_id=role.id,
@@ -190,19 +206,54 @@ def _run_role(
         tool_calls=tool_results,
         warnings=warnings,
         parsed=parsed.parsed,
+        error=model_error,
     )
 
 
-def _deliverable_id(team: TeamConfig, turns: list[Turn]) -> str | None:
+def _completion(
+    team: TeamConfig,
+    role: RoleConfig,
+    *,
+    goal: str,
+    round_index: int,
+    system: str,
+    workspace: Workspace,
+    phase: str,
+    prior_tools: list[ToolResult] | None = None,
+    allow_more_tools: bool = False,
+) -> CompletionRequest:
+    return CompletionRequest(
+        model=team.model,
+        system=system,
+        user=role_user(
+            goal=goal,
+            team=team,
+            role=role,
+            round_index=round_index,
+            context=workspace.render_for_prompt(),
+            prior_tools=prior_tools,
+            allow_more_tools=allow_more_tools,
+        ),
+        purpose=role_purpose(role.id, round_index, phase),
+        role_id=role.id,
+        round_index=round_index,
+        temperature=team.temperature,
+        reasoning_effort=team.reasoning_effort,
+    )
+
+
+def _deliverable_id(team: TeamConfig, turns: list[Turn], *, allow_fallback: bool) -> str | None:
     finals = []
     for turn in turns:
         role = team.role(turn.role_id)
-        if role is not None and is_final_role(role) and turn.artifact_id:
+        if role is not None and is_final_role(role) and turn.artifact_id and not turn.error:
             finals.append(turn)
     if finals:
         return finals[-1].artifact_id
+    if not allow_fallback:
+        return None
     for turn in reversed(turns):
-        if turn.artifact_id:
+        if turn.artifact_id and not turn.error:
             return turn.artifact_id
     return None
 

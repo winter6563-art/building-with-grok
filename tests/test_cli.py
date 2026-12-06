@@ -51,6 +51,43 @@ def test_run_requires_a_key_and_refuses_to_overwrite(repo_root: Path, tmp_path: 
     assert "already exists" in capsys.readouterr().err
 
 
+def test_blank_key_and_bad_env_file_exit_before_the_api(repo_root: Path, tmp_path: Path, monkeypatch, capsys) -> None:
+    monkeypatch.setenv("XAI_API_KEY", "   ")
+    code = main(
+        [
+            "run",
+            "--team",
+            str(repo_root / "examples" / "teams" / "writing-desk.yaml"),
+            "--goal",
+            "Write a page.",
+            "--out",
+            str(tmp_path / "blank"),
+        ]
+    )
+    assert code == 2
+    assert "XAI_API_KEY" in capsys.readouterr().err
+    assert not (tmp_path / "blank").exists()
+
+    monkeypatch.delenv("XAI_API_KEY", raising=False)
+    env_file = tmp_path / "broken.env"
+    env_file.write_text("this is not an assignment\n", encoding="utf-8")
+    code = main(
+        [
+            "run",
+            "--env-file",
+            str(env_file),
+            "--team",
+            str(repo_root / "examples" / "teams" / "writing-desk.yaml"),
+            "--goal",
+            "Write a page.",
+            "--out",
+            str(tmp_path / "bad-env"),
+        ]
+    )
+    assert code == 2
+    assert "KEY=VALUE" in capsys.readouterr().err
+
+
 def test_env_file_does_not_override_or_echo(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(

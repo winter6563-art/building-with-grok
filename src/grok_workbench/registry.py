@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Protocol
 
 from grok_workbench.config import RoleConfig
+from grok_workbench.errors import redact
 from grok_workbench.protocol import ToolCall
 from grok_workbench.records import ToolResult
 from grok_workbench.workspace import Workspace
@@ -76,7 +77,7 @@ class ToolRegistry:
                 call.name,
                 tool.api,
                 arguments,
-                f"Tool failed: {type(exc).__name__}: {exc}"[:500],
+                redact(f"Tool failed: {type(exc).__name__}: {exc}", None, limit=500),
             )
 
 

@@ -331,6 +331,46 @@ def test_extra_tool_batch_is_ignored_and_missing_usage_warns(tmp_path) -> None:
     assert any("SERVER_SIDE_TOOL_WEB_SEARCH" in warning for warning in turn.tool_calls[0].warnings)
 
 
+def test_model_error_keeps_finished_turns_and_tool_results(tmp_path) -> None:
+    backend = _backend_for_tools()
+    backend.fail_on_purpose.add("role:researcher:r1:revise")
+    backend.role_scripts = {
+        "planner": [role_json(summary="Planned.", body="PLAN-MARKER")],
+        "researcher": [
+            role_json(
+                summary="Need a search.",
+                tool_calls=[{"name": "web_search", "arguments": {"query": "seed labels"}}],
+            )
+        ],
+        "critic": [role_json(summary="Should not run.", body="NO")],
+        "synthesizer": [role_json(summary="Should not run.", body="NO")],
+    }
+    record = run_team(
+        _team(max_rounds=2),
+        "Make a kit.",
+        model=BackendModelClient(backend),
+        registry=official_registry(
+            backend,
+            chat_model="grok-4.7",
+            image_model="grok-imagine-image-2.0",
+            image_resolution=None,
+            temperature=0.2,
+            reasoning_effort="low",
+        ),
+        workspace=Workspace(tmp_path),
+    )
+    assert record.stop_reason == "model_error"
+    assert record.quality_bar_met is False
+    assert record.deliverable_artifact_id is None
+    assert [turn.role_id for turn in record.rounds[0]] == ["planner", "researcher"]
+    researcher = record.rounds[0][1]
+    assert researcher.tool_calls[0].ok is True
+    assert researcher.error is not None
+    assert "UNAUTHENTICATED" in researcher.error
+    assert "PLAN-MARKER" in (tmp_path / "docs" / "r1-planner.md").read_text(encoding="utf-8")
+    assert (tmp_path / "docs" / "r1-critic.md").exists() is False
+
+
 def test_tool_argument_validation_does_not_call_out(tmp_path) -> None:
     backend = MemoryBackend()
     backend.role_scripts = {
