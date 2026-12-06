@@ -12,7 +12,8 @@ from dataclasses import dataclass
 
 from grok_workbench.config import TeamConfig
 from grok_workbench.errors import ConfigError, RunAlreadyComplete
-from grok_workbench.records import Artifact, RunRecord, Turn
+from grok_workbench.records import Artifact, RunRecord, ToolResult, Turn
+from grok_workbench.workspace import Workspace
 
 INTERRUPTED = "Interrupted."
 CONTINUABLE = frozenset({"model_error", "interrupted"})
@@ -24,6 +25,7 @@ class ResumePlan:
     partial: tuple[Turn, ...]
     round_index: int
     artifacts: tuple[Artifact, ...]
+    reused_calls: tuple[ToolResult, ...]
     started_at: str
     prior_stop: str
 
@@ -74,11 +76,14 @@ def plan_resume(team: TeamConfig, record: RunRecord, goal: str) -> ResumePlan:
             f"This run already reached round {round_index}, above max_rounds {team.max_rounds}. "
             "Pass --force to start over."
         )
+    artifacts = tuple(_artifacts_to_keep(record, prior, partial, failed))
+    kept_ids = {artifact.id for artifact in artifacts}
     return ResumePlan(
         prior_rounds=tuple(tuple(item) for item in prior),
         partial=tuple(partial),
         round_index=round_index,
-        artifacts=tuple(_artifacts_to_keep(record, prior, partial, failed)),
+        artifacts=artifacts,
+        reused_calls=_reused_calls(failed, kept_ids),
         started_at=record.started_at,
         prior_stop=record.stop_reason,
     )
@@ -118,6 +123,77 @@ def _artifacts_to_keep(
     if failed is not None:
         _keep_turn(keep, failed, include_document=False)
     return [artifact for artifact in record.artifacts if artifact.id in keep]
+
+
+def _reused_calls(failed: Turn | None, kept_ids: set[str]) -> tuple[ToolResult, ...]:
+    """Successful tool calls from the failed turn whose files are still kept."""
+    if failed is None:
+        return ()
+    return tuple(
+        call
+        for call in failed.tool_calls
+        if call.ok and call.artifact_ids and all(artifact_id in kept_ids for artifact_id in call.artifact_ids)
+    )
+
+
+def reuse_saved_call(
+    name: str,
+    arguments: dict,
+    saved: tuple[ToolResult, ...],
+    workspace: Workspace,
+) -> ToolResult | None:
+    """Return a copy of a saved call when this request is already on disk.
+
+    Empty values are ignored, and extra keys that were filled in when the
+    tool ran (such as a default resolution) still count as the same call.
+    A request that adds or changes a real argument is run again.
+    """
+    for previous in saved:
+        if previous.name != name or not previous.ok or not previous.artifact_ids:
+            continue
+        if any(workspace.get(artifact_id) is None for artifact_id in previous.artifact_ids):
+            continue
+        if not _request_covered(previous.arguments, arguments):
+            continue
+        return ToolResult(
+            name=previous.name,
+            api=previous.api,
+            arguments=dict(previous.arguments),
+            ok=True,
+            summary=previous.summary,
+            content=previous.content,
+            citations=list(previous.citations),
+            artifact_ids=list(previous.artifact_ids),
+            usage=dict(previous.usage),
+            traces=list(previous.traces),
+            warnings=[
+                *previous.warnings,
+                "Reused the workspace artifact; the tool was not called again.",
+            ],
+        )
+    return None
+
+
+def _request_covered(stored: dict, requested: dict) -> bool:
+    left = _meaningful(stored)
+    right = _meaningful(requested)
+    if not right:
+        return False
+    return all(left.get(key) == value for key, value in right.items())
+
+
+def _meaningful(arguments: dict) -> dict:
+    cleaned: dict = {}
+    for key, value in arguments.items():
+        if value is None or value is False or value == "" or value == []:
+            continue
+        if isinstance(value, dict):
+            nested = _meaningful(value)
+            if nested:
+                cleaned[key] = nested
+            continue
+        cleaned[key] = value
+    return cleaned
 
 
 def _keep_turn(keep: set[str], turn: Turn, *, include_document: bool) -> None:

@@ -62,7 +62,7 @@ python -m grok_workbench run \
   --out runs/studio
 ```
 
-Omit `--goal` to use the team's `example_goal`. Pass `--goal` to point the same team at something else. `runs/` is gitignored. The command writes `run.json`, `workspace/`, and `deliverable.md`. Pass `--force` to overwrite an existing `run.json`.
+Omit `--goal` to use the team's `example_goal`. Pass `--goal` to point the same team at something else. `runs/` is gitignored. The command writes `run.json`, `workspace/`, and `deliverable.md`. If that directory already has a run, `--resume` continues it and `--force` starts over.
 
 Exit codes: `0` the run finished, `1` the API failed or the run was interrupted after a partial `run.json` was written, `2` the command was rejected before any call (missing or blank key, bad team file, bad env file, or refusing to overwrite). A tool that returns an error does not abort the run. The role sees that error and can revise. A failed tool is not the same as a failed model call.
 
@@ -72,7 +72,7 @@ A partial run keeps every finished turn. Continue it with the same output direct
 python -m grok_workbench run --resume --team examples/teams/studio-brief.yaml --out runs/studio
 ```
 
-That reruns the role that failed and the roles after it. Notes from tools that already succeeded stay in the workspace. `--force` starts over instead. `--resume` and `--force` cannot be combined. A run that already stopped for the quality bar or the round limit is left as it is.
+That reruns the role that failed and the roles after it. Notes from tools that already succeeded stay in the workspace. If that role asks for the same tool call again, the workbench reuses the saved artifact and does not call the API. A call with a different argument still runs. `--force` starts over instead. `--resume` and `--force` cannot be combined. A run that already stopped for the quality bar or the round limit is left as it is.
 
 A live team spends API credits. Web search, X search, code execution, and image generation are billed by xAI. See the [xAI docs](https://docs.x.ai). If a call times out, raise `request_timeout_seconds` in the team file. The default is 240 seconds per request. Set `reasoning_effort: null` to omit that parameter and use the server default.
 
@@ -176,7 +176,7 @@ python -m pytest
 python -m grok_workbench run --resume --team examples/teams/studio-brief.yaml --out runs/studio
 ```
 
-已经成功的角色会保留。失败那一轮里已经完成的工具笔记也会留下，失败角色会重跑。`--force` 才是丢掉记录重新开始。已经因为质量通过或轮数用尽而结束的运行，不会被 `--resume` 重做。
+已经成功的角色会保留。失败那一轮里已经完成的工具笔记也会留下，失败角色会重跑。如果它再次请求同一次工具调用，工作台会直接用工作区里的结果，不再请求 API。参数变了才会重新调用。`--force` 才是丢掉记录重新开始。已经因为质量通过或轮数用尽而结束的运行，不会被 `--resume` 重做。
 
 没配密钥、密钥是空白、团队文件或 env 文件不合法，退出码是 2，并且不会去请求 API。单个工具失败不会中断整轮，角色会在修订时看到错误。
 

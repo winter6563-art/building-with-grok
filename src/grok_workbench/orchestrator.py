@@ -14,7 +14,7 @@ from grok_workbench.protocol import parse_role_output
 from grok_workbench.records import RunRecord, ToolResult, Turn
 from grok_workbench.registry import ToolRegistry
 from grok_workbench.render import format_summary, format_turn
-from grok_workbench.resume import INTERRUPTED, ResumePlan
+from grok_workbench.resume import INTERRUPTED, ResumePlan, reuse_saved_call
 from grok_workbench.workspace import Workspace
 
 
@@ -66,7 +66,13 @@ def run_team(
         round_turns: list[Turn] = kept
         failed = False
         failure_kind = "model_error"
-        for role in team.roles[len(kept) :]:
+        pending = team.roles[len(kept) :]
+        for index, role in enumerate(pending):
+            saved_calls = (
+                resume.reused_calls
+                if resume is not None and round_index == resume.round_index and index == 0
+                else ()
+            )
             turn = _run_role(
                 team,
                 role,
@@ -77,6 +83,7 @@ def run_team(
                 workspace=workspace,
                 sink=emit,
                 stream=stream,
+                saved_calls=saved_calls,
             )
             round_turns.append(turn)
             emit(format_turn(turn))
@@ -149,6 +156,7 @@ def _run_role(
     workspace: Workspace,
     sink: Callable[[str], None],
     stream: Callable[[str], None] | None,
+    saved_calls: tuple[ToolResult, ...] = (),
 ) -> Turn:
     progress = TurnProgress(sink, stream)
     token = install_progress(progress)
@@ -161,6 +169,7 @@ def _run_role(
             model=model,
             registry=registry,
             workspace=workspace,
+            saved_calls=saved_calls,
         )
     finally:
         progress.finish()
@@ -176,6 +185,7 @@ def _execute_role(
     model: ModelClient,
     registry: ToolRegistry,
     workspace: Workspace,
+    saved_calls: tuple[ToolResult, ...] = (),
 ) -> Turn:
     specs = registry.specs_for(role.tools)
     system = role_system(role, team, specs)
@@ -201,6 +211,10 @@ def _execute_role(
         while parsed.tool_calls and batches < team.max_tool_batches:
             batches += 1
             for call in parsed.tool_calls:
+                saved = reuse_saved_call(call.name, call.arguments, saved_calls, workspace)
+                if saved is not None:
+                    tool_results.append(saved)
+                    continue
                 tool_results.append(
                     registry.dispatch(call, role=role, workspace=workspace, round_index=round_index)
                 )

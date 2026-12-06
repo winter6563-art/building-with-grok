@@ -7,7 +7,8 @@ from grok_workbench.cli import main
 from grok_workbench.config import parse_team
 from grok_workbench.errors import ConfigError, RunAlreadyComplete
 from grok_workbench.orchestrator import run_team
-from grok_workbench.resume import plan_resume
+from grok_workbench.records import ToolResult
+from grok_workbench.resume import plan_resume, reuse_saved_call
 from grok_workbench.workspace import Workspace
 
 from tests.fakes import MemoryBackend, role_json
@@ -109,6 +110,162 @@ def test_resume_keeps_finished_turns_and_tool_notes(tmp_path: Path) -> None:
     assert second.by_tool == {}
     assert "FINAL-KIT" in (tmp_path / "workspace" / "docs" / "r1-synthesizer.md").read_text(encoding="utf-8")
     assert any(warning.startswith("Resumed after") for warning in resumed.warnings)
+
+
+def test_retried_role_does_not_repeat_a_saved_tool_call(tmp_path: Path) -> None:
+    team = _team()
+    goal = "Write the kit."
+    first = MemoryBackend()
+    first.by_tool["web_search"] = _search()
+    first.fail_on_purpose.add("role:researcher:r1:revise")
+    first.role_scripts = {
+        "planner": [role_json(summary="Planned.", body="PLAN-MARKER")],
+        "researcher": [
+            role_json(
+                summary="Search.",
+                tool_calls=[{"name": "web_search", "arguments": {"query": "seed labels"}}],
+            )
+        ],
+    }
+    partial = run_team(
+        team,
+        goal,
+        model=BackendModelClient(first),
+        registry=_registry(first),
+        workspace=Workspace(tmp_path / "workspace"),
+    )
+    plan = plan_resume(team, partial, goal)
+    assert len(plan.reused_calls) == 1
+
+    second = MemoryBackend()
+    second.by_tool["web_search"] = ChatResult(text="This should not run.", citations=["https://example.test/new"])
+    second.role_scripts = {
+        "researcher": [
+            role_json(
+                summary="Ask for the same search.",
+                tool_calls=[
+                    {
+                        "name": "web_search",
+                        "arguments": {"query": "seed labels", "enable_image_understanding": False},
+                    }
+                ],
+            ),
+            role_json(summary="Folded the saved note.", body="Still the saved brief."),
+        ],
+        "synthesizer": [role_json(summary="Final.", body="DONE")],
+    }
+    resumed = run_team(
+        team,
+        goal,
+        model=BackendModelClient(second),
+        registry=_registry(second),
+        workspace=Workspace(tmp_path / "workspace"),
+        resume=plan,
+    )
+    assert not any(chat.server_tools for chat in second.chats)
+    reused = resumed.rounds[0][1].tool_calls[0]
+    assert reused.ok is True
+    assert reused.citations == ["https://example.test/labels"]
+    assert any("not called again" in warning for warning in reused.warnings)
+    assert "Still the saved brief." in (tmp_path / "workspace" / "docs" / "r1-researcher.md").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_a_changed_tool_call_still_runs(tmp_path: Path) -> None:
+    team = _team()
+    goal = "Write the kit."
+    first = MemoryBackend()
+    first.by_tool["web_search"] = _search()
+    first.fail_on_purpose.add("role:researcher:r1:revise")
+    first.role_scripts = {
+        "planner": [role_json(summary="Planned.", body="PLAN-MARKER")],
+        "researcher": [
+            role_json(
+                summary="Search.",
+                tool_calls=[{"name": "web_search", "arguments": {"query": "seed labels"}}],
+            )
+        ],
+    }
+    partial = run_team(
+        team,
+        goal,
+        model=BackendModelClient(first),
+        registry=_registry(first),
+        workspace=Workspace(tmp_path / "workspace"),
+    )
+    second = MemoryBackend()
+    second.by_tool["web_search"] = ChatResult(
+        text="A different page.",
+        citations=["https://example.test/other"],
+        server_side_tool_usage={"SERVER_SIDE_TOOL_WEB_SEARCH": 1},
+    )
+    second.role_scripts = {
+        "researcher": [
+            role_json(
+                summary="Search something else.",
+                tool_calls=[{"name": "web_search", "arguments": {"query": "allergy note"}}],
+            ),
+            role_json(summary="Used the new search.", body="New brief."),
+        ],
+        "synthesizer": [role_json(summary="Final.", body="DONE")],
+    }
+    run_team(
+        team,
+        goal,
+        model=BackendModelClient(second),
+        registry=_registry(second),
+        workspace=Workspace(tmp_path / "workspace"),
+        resume=plan_resume(team, partial, goal),
+    )
+    searches = [chat for chat in second.chats if chat.server_tools == ("web_search",)]
+    assert len(searches) == 1
+    assert searches[0].user == "allergy note"
+
+
+def test_reuse_ignores_empty_arguments_and_rejects_a_real_change(tmp_path: Path) -> None:
+    workspace = Workspace(tmp_path)
+    note = workspace.write_note(
+        role_id="researcher",
+        round_index=1,
+        title="Search",
+        body="Saved.",
+        stem_parts=("r1", "researcher", "web_search"),
+    )
+    saved = (
+        ToolResult(
+            name="web_search",
+            api="xai_sdk.tools.web_search",
+            arguments={"query": "seed labels", "resolution": "1k"},
+            ok=True,
+            summary="saved",
+            content="Saved.",
+            artifact_ids=[note.id],
+        ),
+    )
+    reused = reuse_saved_call("web_search", {"query": "seed labels", "enable_image_understanding": False}, saved, workspace)
+    assert reused is not None
+    assert reused.artifact_ids == [note.id]
+    changed = reuse_saved_call(
+        "web_search",
+        {"query": "seed labels", "allowed_domains": ["example.test"]},
+        saved,
+        workspace,
+    )
+    assert changed is None
+    failed = (
+        ToolResult(
+            name="web_search",
+            api="xai_sdk.tools.web_search",
+            arguments={"query": "seed labels"},
+            ok=False,
+            summary="failed",
+            content="",
+            artifact_ids=[note.id],
+            error="nope",
+        ),
+    )
+    assert reuse_saved_call("web_search", {"query": "seed labels"}, failed, workspace) is None
 
 
 def test_interrupt_can_be_resumed(tmp_path: Path) -> None:
