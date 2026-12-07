@@ -1,0 +1,440 @@
+{
+  "source": "illustrative-fixture",
+  "source_note": "Checked-in record of the workbench run format. The prose, tool results, and poster bytes are fixture content so the collaboration can be read without XAI_API_KEY. A live run replaces them with API output and sets source to live. The poster is original artwork in the layout a generated file would occupy; it was not returned by the Images API.",
+  "team": "studio-brief",
+  "goal": "Prepare a one-evening volunteer kit for a neighborhood seed swap in a public library meeting room. The kit needs a one-page visitor brief, a two-hour schedule that includes setup and cleanup, a plain safety and allergy note, and one poster concept a volunteer could send to a printer. Use a real seed library's public how-to pages as the pattern for labeling and quantities, and keep this event distinct from that library: one evening, not a year-round lending cabinet.",
+  "model": "grok-4.7",
+  "image_model": "grok-imagine-image-2.0",
+  "started_at": "2026-12-06T16:40:00Z",
+  "finished_at": "2026-12-06T16:48:12Z",
+  "stop_reason": "quality_bar",
+  "quality_bar_met": true,
+  "max_rounds": 3,
+  "deliverable_artifact_id": "r2-synthesizer",
+  "rounds": [
+    [
+      {
+        "round": 1,
+        "role_id": "planner",
+        "role_title": "Planner",
+        "summary": "Split the goal into five tasks, one for each file the team needs.",
+        "artifact_id": "r1-planner",
+        "quality": null,
+        "tool_calls": [],
+        "warnings": [],
+        "parsed": true,
+        "error": null
+      },
+      {
+        "round": 1,
+        "role_id": "researcher",
+        "role_title": "Researcher",
+        "summary": "Drafted from a seed-library search, a 120-minute schedule, and a poster file. Safety language is still missing.",
+        "artifact_id": "r1-researcher",
+        "quality": null,
+        "tool_calls": [
+          {
+            "name": "web_search",
+            "api": "xai_sdk.tools.web_search",
+            "arguments": {
+              "query": "Richmond Grows seed lending library how to borrow and label seeds"
+            },
+            "ok": true,
+            "summary": "3 citation(s) for: Richmond Grows seed lending library how to borrow and label seeds",
+            "content": "Richmond Grows, in Richmond, California, describes a seed lending library: borrow seeds at no charge, grow them, and return some of the next generation if you can. The home page says there are no fines if you do not return seeds.\n\nTheir borrow guidance is for a standing cabinet, not a one-night table. The public borrow poster says to take 1–3 seeds of a variety, or a small pinch when the seed is tiny, and to label each envelope with at least the common name, the variety, and the year grown.\n\nThe donate page asks for seed that is dry, reasonably clean, and labeled. It also says commercial hybrids (marked hybrid, F, or F1) should not be passed off as seed that will grow true, and that crops which cross easily need a note if they were not isolated.\n\nThese pages are the pattern for labels and quantities. They are not the rules of this one-evening swap. Anything changed for a two-hour meeting room is a team decision and should be labeled as one.",
+            "citations": [
+              "https://www.richmondgrowsseeds.org/",
+              "https://www.richmondgrowsseeds.org/borrow-seeds.html",
+              "https://www.richmondgrowsseeds.org/donate-seeds.html"
+            ],
+            "artifact_ids": [
+              "r1-researcher-web-search"
+            ],
+            "usage": {
+              "SERVER_SIDE_TOOL_WEB_SEARCH": 1
+            },
+            "traces": [
+              {
+                "type": "web_search_tool",
+                "name": "web_search",
+                "arguments": "{\"query\": \"Richmond Grows seed lending library how to borrow and label seeds\"}"
+              }
+            ],
+            "error": null,
+            "warnings": []
+          },
+          {
+            "name": "code_execution",
+            "api": "xai_sdk.tools.code_execution",
+            "arguments": {
+              "task": "Split a 120 minute booking into setup 20, cleanup 15, arrival 15, questions 15, and the remaining swap. Return minute marks and check the sum."
+            },
+            "ok": true,
+            "summary": "Server-side code execution finished.",
+            "content": "```\nsetup, arrival, questions, cleanup = 20, 15, 15, 15\nswap = 120 - (setup + arrival + questions + cleanup)  # 55\nblocks = [\n    (0, 20, \"setup\"),\n    (20, 35, \"arrival\"),\n    (35, 90, \"swap\"),\n    (90, 105, \"questions\"),\n    (105, 120, \"cleanup\"),\n]\nassert sum(end - start for start, end, _name in blocks) == 120\n```\n\nThe blocks sum to 120. The swap is 55 minutes, from minute 35 to minute 90.",
+            "citations": [],
+            "artifact_ids": [
+              "r1-researcher-code-execution"
+            ],
+            "usage": {
+              "SERVER_SIDE_TOOL_CODE_EXECUTION": 1
+            },
+            "traces": [
+              {
+                "type": "code_execution_tool",
+                "name": "code_execution",
+                "arguments": "{\"task\": \"120 minute schedule\"}"
+              }
+            ],
+            "error": null,
+            "warnings": []
+          },
+          {
+            "name": "image_generation",
+            "api": "xai_sdk.Client.image.sample",
+            "arguments": {
+              "prompt": "Flat printed poster for a one-evening neighborhood seed swap in a library meeting room. Warm paper background, three simple seed-packet shapes, large title SEED SWAP, subtitle BRING A PACKET. TAKE A PACKET. Blank band labeled DATE / ROOM. Small footer NEIGHBORHOOD SEED LIBRARY. No photographs of people. Portrait 3:4.",
+              "aspect_ratio": "3:4",
+              "resolution": "1k"
+            },
+            "ok": true,
+            "summary": "Saved workspace/images/r1-researcher-image-generation.png",
+            "content": "Saved workspace/images/r1-researcher-image-generation.png (image/png, 27228 bytes).\nmodel: grok-imagine-image-2.0\nprompt: Flat printed poster for a one-evening neighborhood seed swap in a library meeting room. Warm paper background, three simple seed-packet shapes, large title SEED SWAP, subtitle BRING A PACKET. TAKE A PACKET. Blank band labeled DATE / ROOM. Small footer NEIGHBORHOOD SEED LIBRARY. No photographs of people. Portrait 3:4.",
+            "citations": [],
+            "artifact_ids": [
+              "r1-researcher-image-generation"
+            ],
+            "usage": {},
+            "traces": [],
+            "error": null,
+            "warnings": []
+          }
+        ],
+        "warnings": [],
+        "parsed": true,
+        "error": null
+      },
+      {
+        "round": 1,
+        "role_id": "critic",
+        "role_title": "Critic",
+        "summary": "Four blockers: no door host, no safety note, poster not inspected, building questions unassigned.",
+        "artifact_id": "r1-critic",
+        "quality": {
+          "met": false,
+          "blocking_gaps": [
+            "The schedule names no person for the door during setup.",
+            "The brief never says seeds are for planting and not for eating.",
+            "The poster file has not been looked at.",
+            "Building questions are not assigned to library staff."
+          ],
+          "notes": []
+        },
+        "tool_calls": [],
+        "warnings": [],
+        "parsed": true,
+        "error": null
+      },
+      {
+        "round": 1,
+        "role_id": "synthesizer",
+        "role_title": "Synthesizer",
+        "summary": "Wrote a provisional kit and kept the four blockers in an open-items list.",
+        "artifact_id": "r1-synthesizer",
+        "quality": null,
+        "tool_calls": [],
+        "warnings": [],
+        "parsed": true,
+        "error": null
+      }
+    ],
+    [
+      {
+        "round": 2,
+        "role_id": "planner",
+        "role_title": "Planner",
+        "summary": "Narrowed the round to the four open items and nothing else.",
+        "artifact_id": "r2-planner",
+        "quality": null,
+        "tool_calls": [],
+        "warnings": [],
+        "parsed": true,
+        "error": null
+      },
+      {
+        "round": 2,
+        "role_id": "researcher",
+        "role_title": "Researcher",
+        "summary": "Checked the poster, confirmed the label sources are not medical advice, and closed the four gaps in the brief.",
+        "artifact_id": "r2-researcher",
+        "quality": null,
+        "tool_calls": [
+          {
+            "name": "image_understanding",
+            "api": "xai_sdk.chat.image",
+            "arguments": {
+              "question": "Does this poster show the words SEED SWAP, the line about bringing and taking a packet, and a blank date/room band? Are there photographs of people?",
+              "detail": "high",
+              "source": "r1-researcher-image-generation"
+            },
+            "ok": true,
+            "summary": "The poster shows SEED SWAP in large type.",
+            "content": "The poster shows SEED SWAP in large type. Under it, the line reads BRING A PACKET. TAKE A PACKET. Three flat seed-packet shapes sit in the middle. There are no photographs of people. A band at the bottom is labeled DATE / ROOM and the line under that label is blank. A small footer reads NEIGHBORHOOD SEED LIBRARY. The type is legible at this preview size. This is a concept, not a print-ready file: a printer would still reset the type.",
+            "citations": [],
+            "artifact_ids": [
+              "r2-researcher-image-understanding"
+            ],
+            "usage": {},
+            "traces": [],
+            "error": null,
+            "warnings": []
+          },
+          {
+            "name": "web_search",
+            "api": "xai_sdk.tools.web_search",
+            "arguments": {
+              "query": "community seed library packet label common name variety year grown"
+            },
+            "ok": true,
+            "summary": "3 citation(s) for: community seed library packet label common name variety year grown",
+            "content": "The pages already in `r1-researcher-web-search` are the ones that specify the label. Richmond Grows' borrow and donate instructions ask for the common name, the variety, and the year grown, and they discuss saving and returning seed. They do not describe a snack table or a medical policy.\n\nNo health citation is added here. The allergy line in the kit stays a handling caution written by this team.",
+            "citations": [
+              "https://www.richmondgrowsseeds.org/",
+              "https://www.richmondgrowsseeds.org/borrow-seeds.html",
+              "https://www.richmondgrowsseeds.org/donate-seeds.html"
+            ],
+            "artifact_ids": [
+              "r2-researcher-web-search"
+            ],
+            "usage": {
+              "SERVER_SIDE_TOOL_WEB_SEARCH": 1
+            },
+            "traces": [
+              {
+                "type": "web_search_tool",
+                "name": "web_search",
+                "arguments": "{\"query\": \"packet label common name variety year grown\"}"
+              }
+            ],
+            "error": null,
+            "warnings": []
+          }
+        ],
+        "warnings": [],
+        "parsed": true,
+        "error": null
+      },
+      {
+        "round": 2,
+        "role_id": "critic",
+        "role_title": "Critic",
+        "summary": "The four blockers are closed. One non-blocking note: do not stretch the swap if the room runs long.",
+        "artifact_id": "r2-critic",
+        "quality": {
+          "met": true,
+          "blocking_gaps": [],
+          "notes": [
+            "If the room booking is longer than two hours, do not stretch the swap to fill it."
+          ]
+        },
+        "tool_calls": [],
+        "warnings": [],
+        "parsed": true,
+        "error": null
+      },
+      {
+        "round": 2,
+        "role_id": "synthesizer",
+        "role_title": "Synthesizer",
+        "summary": "Wrote the volunteer kit and pointed at the poster and the notes.",
+        "artifact_id": "r2-synthesizer",
+        "quality": null,
+        "tool_calls": [],
+        "warnings": [],
+        "parsed": true,
+        "error": null
+      }
+    ]
+  ],
+  "artifacts": [
+    {
+      "id": "r1-planner",
+      "role_id": "planner",
+      "round": 1,
+      "kind": "document",
+      "title": "Tasks",
+      "path": "docs/r1-planner.md",
+      "media_type": "text/markdown",
+      "metadata": {
+        "parsed": true
+      }
+    },
+    {
+      "id": "r1-researcher-web-search",
+      "role_id": "researcher",
+      "round": 1,
+      "kind": "note",
+      "title": "Web search: Richmond Grows",
+      "path": "notes/r1-researcher-web-search.md",
+      "media_type": "text/markdown",
+      "metadata": {
+        "api": "xai_sdk.tools.web_search",
+        "arguments": {
+          "query": "Richmond Grows seed lending library how to borrow and label seeds"
+        }
+      }
+    },
+    {
+      "id": "r1-researcher-code-execution",
+      "role_id": "researcher",
+      "round": 1,
+      "kind": "note",
+      "title": "Code execution",
+      "path": "notes/r1-researcher-code-execution.md",
+      "media_type": "text/markdown",
+      "metadata": {
+        "api": "xai_sdk.tools.code_execution",
+        "arguments": {
+          "task": "Split a 120 minute booking into setup 20, cleanup 15, arrival 15, questions 15, and the remaining swap. Return minute marks and check the sum."
+        }
+      }
+    },
+    {
+      "id": "r1-researcher-image-generation",
+      "role_id": "researcher",
+      "round": 1,
+      "kind": "image",
+      "title": "Seed swap poster concept",
+      "path": "images/r1-researcher-image-generation.png",
+      "media_type": "image/png",
+      "metadata": {
+        "prompt": "Flat printed poster for a one-evening neighborhood seed swap in a library meeting room. Warm paper background, three simple seed-packet shapes, large title SEED SWAP, subtitle BRING A PACKET. TAKE A PACKET. Blank band labeled DATE / ROOM. Small footer NEIGHBORHOOD SEED LIBRARY. No photographs of people. Portrait 3:4.",
+        "model": "grok-imagine-image-2.0",
+        "aspect_ratio": "3:4",
+        "resolution": "1k",
+        "quality": "",
+        "source_artifact_id": "",
+        "remote_url": "",
+        "api": "xai_sdk.Client.image.sample",
+        "fixture_art": true
+      }
+    },
+    {
+      "id": "r1-researcher",
+      "role_id": "researcher",
+      "round": 1,
+      "kind": "document",
+      "title": "Visitor brief (draft)",
+      "path": "docs/r1-researcher.md",
+      "media_type": "text/markdown",
+      "metadata": {
+        "parsed": true
+      }
+    },
+    {
+      "id": "r1-critic",
+      "role_id": "critic",
+      "round": 1,
+      "kind": "document",
+      "title": "Review",
+      "path": "docs/r1-critic.md",
+      "media_type": "text/markdown",
+      "metadata": {
+        "parsed": true
+      }
+    },
+    {
+      "id": "r1-synthesizer",
+      "role_id": "synthesizer",
+      "round": 1,
+      "kind": "document",
+      "title": "Provisional kit",
+      "path": "docs/r1-synthesizer.md",
+      "media_type": "text/markdown",
+      "metadata": {
+        "parsed": true
+      }
+    },
+    {
+      "id": "r2-planner",
+      "role_id": "planner",
+      "round": 2,
+      "kind": "document",
+      "title": "Close these four gaps",
+      "path": "docs/r2-planner.md",
+      "media_type": "text/markdown",
+      "metadata": {
+        "parsed": true
+      }
+    },
+    {
+      "id": "r2-researcher-image-understanding",
+      "role_id": "researcher",
+      "round": 2,
+      "kind": "note",
+      "title": "Image check",
+      "path": "notes/r2-researcher-image-understanding.md",
+      "media_type": "text/markdown",
+      "metadata": {
+        "api": "xai_sdk.chat.image",
+        "arguments": {
+          "question": "Does this poster show the words SEED SWAP, the line about bringing and taking a packet, and a blank date/room band? Are there photographs of people?",
+          "detail": "high",
+          "source": "r1-researcher-image-generation"
+        }
+      }
+    },
+    {
+      "id": "r2-researcher-web-search",
+      "role_id": "researcher",
+      "round": 2,
+      "kind": "note",
+      "title": "Web search: labels",
+      "path": "notes/r2-researcher-web-search.md",
+      "media_type": "text/markdown",
+      "metadata": {
+        "api": "xai_sdk.tools.web_search",
+        "arguments": {
+          "query": "community seed library packet label common name variety year grown"
+        }
+      }
+    },
+    {
+      "id": "r2-researcher",
+      "role_id": "researcher",
+      "round": 2,
+      "kind": "document",
+      "title": "Visitor brief",
+      "path": "docs/r2-researcher.md",
+      "media_type": "text/markdown",
+      "metadata": {
+        "parsed": true
+      }
+    },
+    {
+      "id": "r2-critic",
+      "role_id": "critic",
+      "round": 2,
+      "kind": "document",
+      "title": "Review",
+      "path": "docs/r2-critic.md",
+      "media_type": "text/markdown",
+      "metadata": {
+        "parsed": true
+      }
+    },
+    {
+      "id": "r2-synthesizer",
+      "role_id": "synthesizer",
+      "round": 2,
+      "kind": "document",
+      "title": "Seed swap volunteer kit",
+      "path": "docs/r2-synthesizer.md",
+      "media_type": "text/markdown",
+      "metadata": {
+        "parsed": true
+      }
+    }
+  ],
+  "warnings": []
+}
