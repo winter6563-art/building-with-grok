@@ -1,3 +1,5 @@
+![Grok Workbench](docs/banner.png)
+
 # Grok Workbench
 
 This is work built with Grok. You give it a goal. A team of Grok roles, defined in a YAML file you can swap, works in rounds on a shared workspace: one breaks the goal into tasks, one researches or drafts, one critiques gaps and errors, and one writes the deliverable. A role can call official xAI tools when the work needs them. The run stops when the critic's quality bar is met, or when it hits a round limit.
