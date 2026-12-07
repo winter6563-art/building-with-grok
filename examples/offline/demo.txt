@@ -1,0 +1,66 @@
+$ python -m grok_workbench validate --team examples/teams/studio-brief.yaml
+ok: studio-brief (4 roles)
+
+$ python -m grok_workbench dry-run --team examples/teams/writing-desk.yaml
+team: writing-desk
+description: Same workbench, different job: a plain-language writing team. No image tools. The critic may check a public claim with web search.
+model: grok-4.7
+image_model: grok-imagine-image-2.0
+max_rounds: 2
+max_tool_batches: 1
+quality_bar: critic (require_met=true, max_blocking_gaps=0)
+roles:
+  1. planner — Planner [planner] tools: (none)
+  2. drafter — Drafter [custom] tools: (none)
+  3. critic — Critic [critic] tools: web_search
+  4. synthesizer — Synthesizer [synthesizer] tools: (none)
+goal: Write a one-page plain-language handbook page: how to welcome a neighbor at a two-hour seed swap, including what to say at the door and what not to promise.
+api: not called
+
+$ python -m grok_workbench show examples/runs/studio-brief/run.json
+team: studio-brief
+goal: Prepare a one-evening volunteer kit for a neighborhood seed swap in a public library meeting room. The kit needs a one-page visitor brief, a two-hour schedule that includes setup and cleanup, a plain safety and allergy note, and one poster concept a volunteer could send to a printer. Use a real seed library's public how-to pages as the pattern for labeling and quantities, and keep this event distinct from that library: one evening, not a year-round lending cabinet.
+model: grok-4.7
+image_model: grok-imagine-image-2.0
+source: illustrative-fixture
+note: Checked-in record of the workbench run format. The prose, tool results, and poster bytes are fixture content so the collaboration can be read without XAI_API_KEY. A live run replaces them with API output and sets source to live. The poster is original artwork in the layout a generated file would occupy; it was not returned by the Images API.
+
+== round 1 ==
+[planner] Planner
+  Split the goal into five tasks, one for each file the team needs.
+  artifact r1-planner
+[researcher] Researcher
+  tool web_search xai_sdk.tools.web_search [ok] 3 citation(s) for: Richmond Grows seed lending library how to borrow and label seeds
+  tool code_execution xai_sdk.tools.code_execution [ok] Server-side code execution finished.
+  tool image_generation xai_sdk.Client.image.sample [ok] Saved workspace/images/r1-researcher-image-generation.png
+  Drafted from a seed-library search, a 120-minute schedule, and a poster file. Safety language is still missing.
+  artifact r1-researcher
+[critic] Critic
+  Four blockers: no door host, no safety note, poster not inspected, building questions unassigned.
+  artifact r1-critic
+  quality met=false blocking_gaps=4
+[synthesizer] Synthesizer
+  Wrote a provisional kit and kept the four blockers in an open-items list.
+  artifact r1-synthesizer
+
+== round 2 ==
+[planner] Planner
+  Narrowed the round to the four open items and nothing else.
+  artifact r2-planner
+[researcher] Researcher
+  tool image_understanding xai_sdk.chat.image [ok] The poster shows SEED SWAP in large type.
+  tool web_search xai_sdk.tools.web_search [ok] 3 citation(s) for: community seed library packet label common name variety year grown
+  Checked the poster, confirmed the label sources are not medical advice, and closed the four gaps in the brief.
+  artifact r2-researcher
+[critic] Critic
+  The four blockers are closed. One non-blocking note: do not stretch the swap if the room runs long.
+  artifact r2-critic
+  quality met=true blocking_gaps=0
+[synthesizer] Synthesizer
+  Wrote the volunteer kit and pointed at the poster and the notes.
+  artifact r2-synthesizer
+
+stop: quality_bar
+quality_bar_met: true
+rounds: 2/3
+deliverable: r2-synthesizer

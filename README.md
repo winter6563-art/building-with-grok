@@ -19,7 +19,21 @@ python -m grok_workbench dry-run --team examples/teams/writing-desk.yaml
 python -m pytest
 ```
 
-`python -m grok_workbench` is the command to use if the `grok-workbench` script is not on `PATH`. After the install, `grok-workbench` is the same entry point. GitHub Actions runs this test matrix on pull requests.
+`python -m grok_workbench` is the command to use if the `grok-workbench` script is not on `PATH`. After the install, `grok-workbench` is the same entry point. GitHub Actions runs this test matrix on pull requests. The printed output of the offline commands is in [Offline demo](#offline-demo).
+
+## Offline demo
+
+No API key. After the install above:
+
+```bash
+python -m grok_workbench validate --team examples/teams/studio-brief.yaml
+python -m grok_workbench dry-run --team examples/teams/writing-desk.yaml
+python -m grok_workbench show examples/runs/studio-brief/run.json
+```
+
+`validate` checks a team file. `dry-run` prints the team, its tools, and the goal. `show` prints the checked-in studio-brief record (`source` is `illustrative-fixture`). These commands stay offline with `XAI_API_KEY` unset.
+
+That terminal output is saved in `examples/offline/demo.txt`. A line that starts with `$` is the command. The lines under it are what the command printed. The kit is `examples/runs/studio-brief/deliverable.md`. Role files and the poster are under `examples/runs/studio-brief/workspace/`.
 
 ## Run the checked-in example
 
@@ -140,6 +154,7 @@ The suite covers config loading, the round loop, quality-bar and max-round stops
 src/grok_workbench/    orchestrator, team loader, workspace, SDK backend, tools
 examples/teams/        studio-brief and writing-desk
 examples/runs/         illustrative studio-brief transcript and workspace
+examples/offline/      saved output of the offline demo
 tests/                 offline tests
 ```
 
@@ -162,7 +177,21 @@ python -m grok_workbench dry-run --team examples/teams/writing-desk.yaml
 python -m pytest
 ```
 
-如果终端找不到 `grok-workbench`，用 `python -m grok_workbench`。安装成功后两者相同。拉取请求上的 GitHub Actions 会在 Python 3.10、3.11、3.12 上跑这些测试。
+如果终端找不到 `grok-workbench`，用 `python -m grok_workbench`。安装成功后两者相同。拉取请求上的 GitHub Actions 会在 Python 3.10、3.11、3.12 上跑这些测试。离线命令的打印结果见下方「离线演示」。
+
+**离线演示**
+
+不需要密钥。按上面的步骤安装后运行：
+
+```bash
+python -m grok_workbench validate --team examples/teams/studio-brief.yaml
+python -m grok_workbench dry-run --team examples/teams/writing-desk.yaml
+python -m grok_workbench show examples/runs/studio-brief/run.json
+```
+
+`validate` 检查团队文件。`dry-run` 打印团队、工具和目标。`show` 打印仓库里的 studio-brief 记录（`source` 是 `illustrative-fixture`）。这三条命令在没有 `XAI_API_KEY` 时也能跑，并且不会请求 API。
+
+终端输出保存在 `examples/offline/demo.txt`。以 `$` 开头的行是命令，下面几行是该命令打印的内容。成稿在 `examples/runs/studio-brief/deliverable.md`。各角色的文件和海报在 `examples/runs/studio-brief/workspace/`。
 
 **示例记录**
 
